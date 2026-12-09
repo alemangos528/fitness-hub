@@ -418,3 +418,17 @@ th { color: var(--text-2); font-size: 12px; font-weight: 600; text-transform: up
 .body-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .body-row > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .body-num { font-size: 30px; }
+
+/* ---------- Activity ---------- */
+.month { display: flex; flex-direction: column; gap: 10px; }
+.scroll-x { overflow-x: auto; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none; }
+.scroll-x::-webkit-scrollbar { display: none; }
+.scroll-x .seg { white-space: nowrap; }
+.page-head .btn { min-height: 40px; font-size: 16px; padding: 0 14px; border-bottom-width: 3px; }
+
+/* ---------- Trends ---------- */
+.filters-row { margin-bottom: 4px; }
+.charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 768px) { .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.trends { transition: opacity var(--base); }
+.trends h2 { margin: 28px 0 12px; }

@@ -6,13 +6,14 @@ import { addDays, dayOf, daysBetween, today } from "@/lib/dates";
 import { fmt, fmtDuration } from "@/lib/format";
 import { MANUAL_METRICS, manualMetric, METRICS } from "@/lib/metrics";
 import ChartCard from "@/components/ChartCard";
+import { EmptyState, ErrorState, PageHead, Segmented, Skeleton } from "@/components/ui";
 import type { Point, SummaryRow } from "@/lib/types";
 
 const RANGES = [
-  { days: 7, label: "7 days" },
-  { days: 30, label: "30 days" },
-  { days: 90, label: "90 days" },
-  { days: 365, label: "1 year" },
+  { value: 7, label: "7D" },
+  { value: 30, label: "30D" },
+  { value: 90, label: "90D" },
+  { value: 365, label: "1Y" },
 ];
 
 const APPLE = ["active_energy", "dietary_energy", "protein", "body_mass", "body_fat_percentage", "lean_body_mass"];
@@ -32,26 +33,36 @@ export default function TrendsPage() {
   const [days, setDays] = useState(30);
   useEffect(() => {
     const saved = Number(localStorage.getItem("trendDays"));
-    if (RANGES.some((r) => r.days === saved)) setDays(saved);
+    if (RANGES.some((r) => r.value === saved)) setDays(saved);
   }, []);
   const choose = (d: number) => { setDays(d); localStorage.setItem("trendDays", String(d)); };
 
-  const { data, error, loading } = useAsync(() => load(days), [days]);
+  const { data, error, loading, reload } = useAsync(() => load(days), [days]);
 
   return (
     <main className="page">
-      <div className="filters" role="radiogroup" aria-label="Date range">
-        {RANGES.map((r) => (
-          <button key={r.days} role="radio" aria-checked={days === r.days}
-            className={days === r.days ? "seg active" : "seg"} onClick={() => choose(r.days)}>
-            {r.label}
-          </button>
-        ))}
+      <PageHead title="Trends" sub={`Last ${RANGES.find((r) => r.value === days)!.label.replace("D", " days").replace("1Y", "year")}`} />
+      <div className="filters-row">
+        <Segmented label="Date range" value={days} onChange={choose} options={RANGES} />
       </div>
-      {error && <p className="error">Couldn't load: {error}</p>}
-      {data && <Charts {...data} dim={loading} />}
-      {!data && loading && <p className="muted">Loading…</p>}
+      {error && !data ? <ErrorState message={error} onRetry={reload} />
+        : !data ? <ChartsSkeleton />
+        : !data.summary.length && !data.metrics.length && !data.measurements.length ? (
+          <EmptyState title="Nothing to chart yet"
+            body="Trends fill in as WHOOP syncs and your Apple Health Shortcut runs. Measurements you log by hand get their own charts."
+            action={{ label: "Log a measurement", href: "/log/" }} />
+        ) : <Charts {...data} dim={loading} />}
     </main>
+  );
+}
+
+function ChartsSkeleton() {
+  return (
+    <div className="charts" aria-busy="true" aria-label="Loading charts">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="card stack"><Skeleton w="40%" h={22} /><Skeleton h={150} /></div>
+      ))}
+    </div>
   );
 }
 
@@ -85,19 +96,19 @@ function Charts({ from, to, summary, metrics, measurements, dim }: Awaited<Retur
     .sort((a, b) => MANUAL_METRICS.findIndex((m) => m.key === a) - MANUAL_METRICS.findIndex((m) => m.key === b));
 
   return (
-    <div style={{ opacity: dim ? 0.5 : 1, transition: "opacity .2s" }}>
+    <div className="trends" style={{ opacity: dim ? 0.5 : 1 }}>
       <h2>Recovery &amp; sleep</h2>
       <div className="charts">
         {card("recovery_score", fromSummary("recovery_score"), { domain: [0, 100] })}
         {card("hrv_ms", fromSummary("hrv_ms"))}
         {card("resting_hr", fromSummary("resting_hr"))}
-        {card("sleep_performance", fromSummary("sleep_performance"), { domain: [0, 100] })}
-        {card("hours_in_bed", fromSummary("hours_in_bed"))}
+        {card("sleep_performance", fromSummary("sleep_performance"), { domain: [0, 100], tone: "sleep" })}
+        {card("hours_in_bed", fromSummary("hours_in_bed"), { tone: "sleep" })}
       </div>
 
       <h2>Activity</h2>
       <div className="charts">
-        {card("strain", fromSummary("strain"), { domain: [0, 21] })}
+        {card("strain", fromSummary("strain"), { domain: [0, 21], tone: "strain" })}
         {card("steps", fromSummary("steps"))}
         {card("active_energy", fromApple("active_energy"))}
       </div>
@@ -127,6 +138,7 @@ function Charts({ from, to, summary, metrics, measurements, dim }: Awaited<Retur
                 : (v: number) => `${fmt(v, 1)}${def.unit ? ` ${def.unit}` : ""}`;
               return (
                 <ChartCard key={k} title={def.label} sparse format={format}
+                  tickFormat={def.kind === "time" ? fmtDuration : undefined}
                   points={days.map((day) => ({ day, value: map.get(day) ?? null }))} />
               );
             })}

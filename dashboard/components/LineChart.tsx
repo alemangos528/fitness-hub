@@ -9,6 +9,8 @@ import type { Point } from "@/lib/types";
 type Props = {
   points: Point[];                      // one per day, oldest first; null = no data
   format: (v: number) => string;        // value as shown in the tooltip
+  /** Axis label format, e.g. m:ss for times. Defaults to plain numbers. */
+  tickFormat?: (v: number) => string;
   /** Sparse data (weekly weigh-ins): connect across missing days and dot every reading. */
   sparse?: boolean;
   /** Fixed y-range, e.g. [0, 100] for percentages. Otherwise fitted to the data. */
@@ -33,7 +35,7 @@ function niceTicks(min: number, max: number, count = 3): number[] {
 }
 
 export default function LineChart({
-  points, format, sparse = false, domain, height = 150, label,
+  points, format, tickFormat, sparse = false, domain, height = 150, label,
 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(320);
@@ -87,7 +89,7 @@ export default function LineChart({
     const xTicks = n > 2 ? [0, Math.floor((n - 1) / 2), n - 1] : n ? [0, n - 1] : [];
     // Tick decimals follow the tick spacing: 10 / 20 / 30, but 69.2 / 69.4.
     const stepSize = ticks.length > 1 ? ticks[1] - ticks[0] : 1;
-    const tickDp = stepSize >= 1 ? 0 : stepSize >= 0.1 ? 1 : 2;
+    const tickDp = stepSize >= 1 - 1e-9 ? 0 : stepSize >= 0.1 - 1e-9 ? 1 : 2;   // tolerate float error
     return { ticks, tickDp, x, y, iw, ih, line, area, lastIdx, xTicks, n, base, hasData: vals.length > 0 };
   }, [points, width, height, domain, sparse]);
 
@@ -144,7 +146,7 @@ export default function LineChart({
           <g key={t}>
             <line className="grid" x1={M.left} x2={width - M.right} y1={geo.y(t)} y2={geo.y(t)} />
             <text className="tick" x={M.left - 6} y={geo.y(t)} dy="0.32em" textAnchor="end">
-              {fmtTick(t, geo.tickDp)}
+              {tickFormat ? tickFormat(t) : fmtTick(t, geo.tickDp)}
             </text>
           </g>
         ))}
