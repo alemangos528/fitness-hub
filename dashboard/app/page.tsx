@@ -76,7 +76,7 @@ function TodayBody({ summary, nutrition, body, workouts, goals, lastHealthDay, d
       <EmptyState
         icon="↻"
         title="Waiting for your first sync"
-        body="Connect WHOOP and run the first sync (README, step 4). Recovery shows up here after your next sleep. Meanwhile you can log a workout or a measurement."
+        body="Connect WHOOP and run the first sync (docs/whoop.md). Recovery shows up here after your next sleep. Meanwhile you can log a workout or a measurement."
         action={{ label: "Log a workout", href: "/log/?tab=workout" }}
       />
     );

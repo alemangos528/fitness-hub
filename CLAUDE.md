@@ -13,7 +13,8 @@ Owner uses it on iPhone and iPad.
 - Not used: Strava API (needs a paid subscription; runs come from the watch anyway) and the MyFitnessPal API (closed).
 
 ## Stack
-- Dashboard: Next.js (App Router, `output: "export"`), client-side only, reads Supabase with the anon key + user login (RLS does the protecting). No chart library: SVG charts in `dashboard/components/LineChart.tsx` follow the dataviz rules (single series per chart, no dual axes, table view, keyboard + hover readout).
+- Dashboard: Next.js (App Router, `output: "export"`), client-side only, reads Supabase with the anon key + user login (RLS does the protecting). No chart library: SVG charts in `dashboard/components/LineChart.tsx` follow the dataviz rules (one metric per chart, no dual axes, table view, keyboard + hover readout; the 7-day average is the emphasis line over grey daily values).
+- Dashboard type: DM Sans (text), DM Mono (labels, axes), digits from Plus Jakarta Sans via a `unicode-range` face (DM Sans lacks tabular figures). Motion via the `motion` package (`dashboard/components/motion.tsx`): springy feedback ~150 ms, one-off reveals 0.5–1 s, reduced motion respected.
 - Supabase: Postgres + Auth (email, signups disabled) + Edge Functions (Deno/TypeScript) + pg_cron.
 - Edge functions deploy with `--no-verify-jwt` and check the `x-hub-secret` header instead,
   each against its own secret: `SYNC_SECRET` (whoop-sync), `INGEST_SECRET` (health-ingest),
@@ -32,7 +33,8 @@ Owner uses it on iPhone and iPad.
 - [x] Dashboard (`dashboard/`): Today, Activity, Trends, Log pages; static Next.js export on Vercel, installable on iPhone/iPad, light + dark. Demo mode: `npm run demo` (`?state=loading|empty|error` forces a state).
 - [x] UI follows `.claude/skills/fitness-ui-system` (tokens in `dashboard/app/globals.css`, shared parts in `dashboard/components/ui.tsx`).
 - [x] Goals (`goals` table: steps, protein), streaks, PR badges, manual workout entry
-- [ ] Dashboard: 7-day average lines on trends
-- [ ] Apple Health `export.xml` backfill script
+- [x] 7-day average lines on Trends; tap-through from Today to Trends; workout detail sheet
+- [x] Apple Health export backfill: `scripts/apple-health-backfill.mjs`
+- [x] Setup guides in `docs/` (Supabase, dashboard, WHOOP, Shortcut, backfill, maintenance, troubleshooting)
 
-See README.md for setup steps.
+Setup steps: `docs/README.md`. Keep the guides in step with the code when behaviour changes.

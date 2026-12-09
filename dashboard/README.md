@@ -5,17 +5,15 @@ browser and reads Supabase directly; the database's row-level security means onl
 login can see anything.
 
 - **Today**: recovery ring (WHOOP's green/yellow/red zone) against your 30-day average, HRV,
-  resting HR, sleep; step and protein goals with a food-logging streak; strain with the last 7 days;
-  your latest activity; body composition; and whether WHOOP / Apple Health have synced recently.
+  resting HR, sleep; step and protein goals with streaks; strain with the last 7 days; your latest
+  activity; body composition; and whether WHOOP / Apple Health have synced recently.
+  Every number is tappable and opens its chart on Trends.
 - **Activity**: every workout as a card (distance/pace/time or time/strain/HR, heart-rate zone bar,
-  PR badges for your longest, fastest and hardest session per sport), a monthly summary and a sport filter.
-- **Trends**: a chart for each metric over 7 days / 30 days / 90 days / 1 year. Tap or drag on a chart
-  to read a day's value; "Show as table" lists every value.
-- **Log**: three tabs.
-  - *Measurement*: waist, vertical jump, 1 km time, etc. Shows your best and celebrates a new PR.
-    Measurements with 2+ entries get their own chart on Trends.
-  - *Workout*: sessions done without the WHOOP band (they show up in Activity, marked "added by hand").
-  - *Goals*: daily step and protein targets, saved in the `goals` table (defaults 10,000 / 150 g).
+  PR badges), a monthly summary and a sport filter. Tap a card for the full details sheet.
+- **Trends**: a chart for each metric over 7 days / 30 days / 90 days / 1 year. Daily metrics show their
+  **7-day average** as the main line with each day behind it. Tap or drag to read a day; "Show as table" lists every value.
+- **Log**: measurements (with your best and PR celebrations), workouts done without the WHOOP band, and
+  your daily goals. Tap a history row to log the same thing again.
 
 Light and dark mode follow the device setting.
 
@@ -27,20 +25,8 @@ npm run demo        # http://localhost:3000, no login, fake numbers
 ```
 Add `?state=loading`, `?state=empty` or `?state=error` to any page URL to see that state.
 
-## Deploy (free) on Vercel
-1. **Supabase login:** Authentication → Users → Add user → *Create new user* with your email and a
-   password, tick *Auto Confirm User*. (Use this user's UID in `001_schema.sql`.)
-2. **Vercel:** vercel.com → Add New → Project → import this GitHub repo.
-   - **Root Directory:** `dashboard`
-   - **Environment variables** (Supabase → Project Settings → API):
-     - `NEXT_PUBLIC_SUPABASE_URL` = `https://<PROJECT_REF>.supabase.co`
-     - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = the **anon / publishable** key (never the service-role key)
-   - Deploy.
-3. **Install on iPhone/iPad:** open the Vercel URL in Safari → Share → **Add to Home Screen**.
-   Sign in once inside the installed app (it keeps its own login, separate from Safari).
-
-The anon key is designed to be public: without your login it can read nothing, because every
-table's policy requires `is_owner()`.
+## Deploy
+See [docs/dashboard.md](../docs/dashboard.md): Vercel (free), two environment variables, Add to Home Screen.
 
 ## Local development against your real data
 ```bash
@@ -49,11 +35,17 @@ npm run dev
 ```
 
 ## Notes
-- Already ran `001_schema.sql` before the Activity/Goals update? Run it again: it's re-runnable and
-  adds the `goals` table.
-- The look follows `.claude/skills/fitness-ui-system/SKILL.md`: colours are CSS variables in
-  `app/globals.css` (light and dark), numbers use Barlow Condensed with tabular figures, and shared
-  pieces (buttons, rings, states) live in `components/ui.tsx`.
+- **Design rules:** `.claude/skills/fitness-ui-system/SKILL.md`. Colours are CSS variables in `app/globals.css`
+  (light and dark); shared pieces (buttons, rings, segmented control, states) are in `components/ui.tsx`.
+- **Type:** DM Sans for text, DM Mono for small labels and chart axes. DM Sans has no tabular figures, so
+  digits (and `, . :`) come from Plus Jakarta Sans through a `unicode-range` font face: every number lines up
+  and doesn't jiggle while counting, with no per-element work.
+- **Motion:** `components/motion.tsx` (Motion, formerly Framer Motion). Presses, toggles and sliding indicators
+  are springs that settle in about 150 ms; one-off reveals (rings filling, lines drawing, numbers counting up)
+  take 0.5–1 s. `prefers-reduced-motion` turns movement off and shows final values immediately.
+- **Charts** are hand-written SVG (`components/LineChart.tsx`), no chart library. One metric per chart, one axis;
+  the 7-day average is the emphasis line and the daily values are grey context.
 - Times and "days" use America/Monterrey (`lib/dates.ts`), the same as the database view.
-- Charts are hand-written SVG (`components/LineChart.tsx`), no chart library.
+- `public/privacy.html` is the privacy page WHOOP's app form asks for.
 - App icons are rendered from `public/icon.svg` by `scripts/make-icons.mjs`.
+- Already ran `001_schema.sql` before the goals table existed? Run it again: it's re-runnable.

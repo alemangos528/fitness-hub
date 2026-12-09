@@ -80,8 +80,9 @@ function convert(metric: string, raw: unknown): { value: number; unit: string | 
   if (factor === undefined) return `unknown unit "${q.unit}"`;
   let value = q.value * factor;
 
-  // Shortcuts sometimes gives body fat as a fraction (0.18) instead of 18 %.
-  if (metric === "body_fat_percentage" && q.unit === "" && value <= 1) value *= 100;
+  // Health stores body fat as a fraction, so Shortcuts may send 0.185 (or "0.185 %") for 18.5 %.
+  // Nobody has 1 % body fat or less, so any value ≤ 1 is a fraction.
+  if (metric === "body_fat_percentage" && value <= 1) value *= 100;
 
   return { value: Math.round(value * 1000) / 1000, unit: canon };
 }
