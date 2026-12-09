@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import AuthGate from "@/components/AuthGate";
 import Nav from "@/components/Nav";
+import "@fontsource/barlow-condensed/600.css";
+import "@fontsource/barlow-condensed/700.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -20,8 +22,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f9f9f9" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b0b0b" },
+    { media: "(prefers-color-scheme: light)", color: "#F3F5F7" },
+    { media: "(prefers-color-scheme: dark)", color: "#0B0D10" },
   ],
 };
 
@@ -30,8 +32,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <AuthGate>
-          <Nav />
-          {children}
+          <div className="app">
+            <Nav />
+            {children}
+          </div>
         </AuthGate>
       </body>
     </html>

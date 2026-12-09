@@ -38,7 +38,14 @@ export type Workout = {
   avg_hr: number | null;
   kcal: number | null;
   strain: number | null;
+  notes: string | null;
+  /** Milliseconds in heart-rate zones 0–5 (WHOOP workouts only). */
+  zones: number[] | null;
 };
+
+export type NewWorkout = Omit<Workout, "id" | "source" | "zones" | "strain">;
+
+export type Goals = { steps: number; protein: number };
 
 export type SyncRun = {
   ran_at: string;

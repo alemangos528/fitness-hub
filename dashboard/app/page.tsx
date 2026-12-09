@@ -1,170 +1,293 @@
 "use client";
+import Link from "next/link";
 import { useAsync } from "@/lib/useAsync";
 import {
-  getDailyMetrics, getLatestMetrics, getSummary, getSyncStatus, getWorkouts,
+  getDailyMetrics, getGoals, getLastHealthDay, getLatestMetrics, getSummary, getSyncStatus, getWorkouts,
 } from "@/lib/data";
-import { addDays, dayOf, relativeDay, today } from "@/lib/dates";
+import { addDays, longDay, relativeDay, shortDay, today } from "@/lib/dates";
 import { fmt, mean } from "@/lib/format";
 import { METRICS, recoveryZone } from "@/lib/metrics";
-import StatTile from "@/components/StatTile";
+import { streak, workoutRecords } from "@/lib/progress";
+import ActivityCard from "@/components/ActivityCard";
 import SyncStatus from "@/components/SyncStatus";
-import type { DailyMetric, SummaryRow } from "@/lib/types";
+import {
+  Badge, EmptyState, ErrorState, PageHead, ProgressBar, Ring, Skeleton, Streak, ZonePill,
+} from "@/components/ui";
+import type { DailyMetric, Goals, SummaryRow } from "@/lib/types";
 
-const NUTRITION = ["dietary_energy", "protein", "carbs", "fat"];
 const BODY = ["body_mass", "body_fat_percentage", "lean_body_mass"];
+const ZONE_COLOR = { green: "var(--rec-green)", yellow: "var(--rec-yellow)", red: "var(--rec-red)" };
 
 async function load() {
-  const from = addDays(today(), -30);
-  const [summary, nutrition, body, workouts, sync] = await Promise.all([
+  const from = addDays(today(), -120);   // enough history for streaks and 30-day baselines
+  const [summary, nutrition, body, workouts, sync, goals, lastHealthDay] = await Promise.all([
     getSummary(from),
-    getDailyMetrics(from, NUTRITION),
+    getDailyMetrics(from, ["dietary_energy", "protein"]),
     getLatestMetrics(BODY),
-    getWorkouts(5),
+    getWorkouts(200),
     getSyncStatus(),
+    getGoals(),
+    getLastHealthDay(),
   ]);
-  return { summary, nutrition, body, workouts, sync };
+  return { summary, nutrition, body, workouts, sync, goals, lastHealthDay };
 }
 
 export default function TodayPage() {
-  const { data, error, loading } = useAsync(load, []);
-
-  if (error) return <main className="page"><p className="error">Couldn't load: {error}</p></main>;
-  if (!data) return <main className="page"><p className="muted">{loading ? "Loading…" : ""}</p></main>;
-
-  const { summary, nutrition, body, workouts, sync } = data;
-  const latest = [...summary].reverse().find((r) => r.recovery_score != null) ?? summary[summary.length - 1];
-  const current = summary[summary.length - 1];   // today's cycle (strain and steps so far)
+  const { data, error, loading, reload } = useAsync(load, []);
+  const t = today();
 
   return (
     <main className="page">
-      <SyncStatus status={sync} />
-      {latest ? <Hero row={latest} /> : <p className="muted">No WHOOP data yet.</p>}
-
-      <h2>Recovery &amp; sleep</h2>
-      <div className="tiles">
-        <Metric k="hrv_ms" row={latest} history={summary} />
-        <Metric k="resting_hr" row={latest} history={summary} />
-        <Metric k="sleep_performance" row={latest} history={summary} />
-        <Metric k="hours_in_bed" row={latest} history={summary} />
-      </div>
-
-      <h2>Activity <span className="muted small">{current ? relativeDay(current.day) : ""}{current?.day === today() ? ", so far" : ""}</span></h2>
-      <div className="tiles">
-        <Metric k="strain" row={current} history={summary} />
-        <Metric k="steps" row={current} history={summary} noDelta={current?.day === today()} />
-      </div>
-
-      <Nutrition rows={nutrition} />
-      <Body latest={body} />
-
-      <h2>Recent workouts</h2>
-      {workouts.length ? (
-        <ul className="card list">
-          {workouts.map((w) => {
-            const mins = w.end_at ? Math.round((+new Date(w.end_at) - +new Date(w.start_at)) / 60000) : null;
-            return (
-              <li key={w.id}>
-                <div>
-                  <strong>{w.sport ?? "Workout"}</strong>
-                  <span className="muted small"> · {relativeDay(dayOf(w.start_at))}</span>
-                </div>
-                <div className="muted small">
-                  {[
-                    mins != null && `${mins} min`,
-                    w.distance_m != null && `${fmt(w.distance_m / 1000, 1)} km`,
-                    w.strain != null && `strain ${fmt(w.strain, 1)}`,
-                    w.avg_hr != null && `${w.avg_hr} bpm avg`,
-                    w.kcal != null && `${fmt(w.kcal)} kcal`,
-                  ].filter(Boolean).join(" · ")}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      ) : <p className="muted">No workouts yet.</p>}
+      <PageHead title="Today" sub={longDay(t)} right={data && <SyncStatus status={data.sync} />} />
+      {error && !data ? <ErrorState message={error} onRetry={reload} />
+        : !data ? <TodaySkeleton />
+        : <TodayBody {...data} dim={loading} />}
     </main>
   );
 }
 
-function Hero({ row }: { row: SummaryRow }) {
-  const score = row.recovery_score;
-  const zone = score != null ? recoveryZone(score) : null;
+function TodaySkeleton() {
   return (
-    <section className="card hero">
-      <span className="tile-label">Recovery · {relativeDay(row.day)}</span>
-      <span className="hero-value">{score != null ? `${fmt(score)}%` : "–"}</span>
-      {zone && (
-        <span className={`status ${zone.status}`}>
-          <span className="status-icon" aria-hidden="true">{zone.status === "good" ? "✓" : "!"}</span>
-          {zone.label}
-        </span>
+    <div className="stack" aria-busy="true" aria-label="Loading today">
+      <div className="card today-hero"><Skeleton w={180} h={180} r={90} /><div className="stack" style={{ flex: 1, width: "100%" }}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} h={40} />)}</div></div>
+      <div className="card stack"><Skeleton w="40%" h={22} /><Skeleton h={10} /><Skeleton h={10} /><Skeleton h={10} /></div>
+      <div className="card"><Skeleton h={140} /></div>
+    </div>
+  );
+}
+
+type Data = Awaited<ReturnType<typeof load>>;
+
+function TodayBody({ summary, nutrition, body, workouts, goals, lastHealthDay, dim }: Data & { dim: boolean }) {
+  const latest = [...summary].reverse().find((r) => r.recovery_score != null);
+  const current = summary[summary.length - 1];
+  const records = workoutRecords(workouts);
+
+  if (!summary.length && !workouts.length && !nutrition.length) {
+    return (
+      <EmptyState
+        icon="↻"
+        title="Waiting for your first sync"
+        body="Connect WHOOP and run the first sync (README, step 4). Recovery shows up here after your next sleep. Meanwhile you can log a workout or a measurement."
+        action={{ label: "Log a workout", href: "/log/?tab=workout" }}
+      />
+    );
+  }
+
+  return (
+    <div className="stack" style={{ opacity: dim ? 0.6 : 1 }}>
+      {latest ? <RecoveryHero row={latest} history={summary} /> : (
+        <EmptyState icon="○" title="No recovery yet"
+          body="WHOOP scores recovery after you sleep with the band on. It'll appear here after the next sync." />
       )}
+
+      <div className="grid-2">
+        <GoalsCard summary={summary} nutrition={nutrition} goals={goals} lastHealthDay={lastHealthDay} />
+        <StrainCard summary={summary} current={current} />
+      </div>
+
+      <section className="section">
+        <div className="section-head">
+          <h2>Latest activity</h2>
+          {workouts.length > 0 && <Link className="link-btn" href="/activity/">All activity →</Link>}
+        </div>
+        {workouts.length
+          ? <ActivityCard w={workouts[0]} badges={records.get(workouts[0].id)} />
+          : <EmptyState title="No workouts yet" body="WHOOP workouts appear after the next sync, or add one by hand."
+              action={{ label: "Log a workout", href: "/log/?tab=workout" }} />}
+      </section>
+
+      <BodyCard latest={body} />
+    </div>
+  );
+}
+
+// ---------- Recovery hero: ring + biometric readout ----------
+
+type Key = "hrv_ms" | "resting_hr" | "sleep_performance" | "hours_in_bed";
+
+function RecoveryHero({ row, history }: { row: SummaryRow; history: SummaryRow[] }) {
+  const score = row.recovery_score!;
+  const zone = recoveryZone(score);
+  const z = zone.label.toLowerCase() as "green" | "yellow" | "red";
+  const base = history.filter((r) => r.day !== row.day && r.day >= addDays(row.day, -30));
+  return (
+    <section className="card today-hero" aria-label="Recovery">
+      <Ring value={score} max={100} color={ZONE_COLOR[z]} size={184} stroke={14}
+        label={`Recovery ${fmt(score)} percent, ${zone.label} zone`}>
+        <div className="ring-center">
+          <span className="label">Recovery</span>
+          <span className="num-display hero-num">{fmt(score)}<span className="pct">%</span></span>
+          <ZonePill zone={z} />
+        </div>
+      </Ring>
+      <div className="readout-wrap">
+        <span className="label">{relativeDay(row.day) === "today" ? "Last night" : relativeDay(row.day)} · vs 30-day avg</span>
+        <dl className="readout">
+          {(["hrv_ms", "resting_hr", "sleep_performance", "hours_in_bed"] as Key[]).map((k) => (
+            <Readout key={k} k={k} value={row[k]} baseline={mean(base.map((r) => r[k]))} />
+          ))}
+        </dl>
+      </div>
     </section>
   );
 }
 
-type SummaryKey = "hrv_ms" | "resting_hr" | "sleep_performance" | "hours_in_bed" | "strain" | "steps";
-
-function Metric({ k, row, history, noDelta }: {
-  k: SummaryKey; row?: SummaryRow; history: SummaryRow[]; noDelta?: boolean;
-}) {
+function Readout({ k, value, baseline }: { k: Key; value: number | null; baseline: number | null }) {
   const def = METRICS[k];
-  const value = row?.[k] ?? null;
-  const baseline = mean(history.filter((r) => r.day !== row?.day).map((r) => r[k]));
-  // Percentages differ in points, not percent ("4 pts above").
-  const f = (v: number) => `${fmt(v, def.decimals)}${def.unit === "%" ? " pts" : def.unit ? ` ${def.unit}` : ""}`;
+  const unit = def.unit === "%" ? "%" : def.unit;
+  let delta = null;
+  if (value != null && baseline != null) {
+    const diff = value - baseline;
+    const flat = Math.abs(diff) < Math.abs(baseline) * 0.02;
+    const good = def.better === "neither" || flat ? null : (diff > 0) === (def.better === "up");
+    const d = `${diff > 0 ? "+" : "−"}${fmt(Math.abs(diff), def.decimals)}`;
+    delta = (
+      <span className={good == null ? "delta muted" : good ? "delta good" : "delta bad"}>
+        {flat ? "≈ avg" : <>{diff > 0 ? "▲" : "▼"} {d}</>}
+        {good != null && <span className="sr-only">{good ? " (better than usual)" : " (worse than usual)"}</span>}
+      </span>
+    );
+  }
   return (
-    <StatTile
-      label={def.label}
-      value={fmt(value, def.decimals)}
-      unit={def.unit}
-      delta={value != null && baseline != null && !noDelta
-        ? { current: value, baseline, better: def.better, format: f, vs: "30-day avg" }
-        : undefined}
-    />
+    <div className="readout-row">
+      <dt>{def.label}</dt>
+      <dd>
+        <span className="num-display">{fmt(value, def.decimals)}</span>
+        {value != null && <span className="unit">{unit}</span>}
+        {delta}
+      </dd>
+    </div>
   );
 }
 
-function Nutrition({ rows }: { rows: DailyMetric[] }) {
-  // Latest day that has calories logged (normally yesterday).
-  const days = [...new Set(rows.filter((r) => r.metric === "dietary_energy").map((r) => r.day))].sort();
-  const day = days[days.length - 1];
-  if (!day) return null;
-  const get = (m: string) => rows.find((r) => r.day === day && r.metric === m)?.value ?? null;
-  const avg = (m: string) => mean(rows.filter((r) => r.metric === m && r.day !== day).map((r) => r.value));
+// ---------- Daily goals: progress + streaks ----------
+
+function GoalsCard({ summary, nutrition, goals, lastHealthDay }: {
+  summary: SummaryRow[]; nutrition: DailyMetric[]; goals: Goals; lastHealthDay: string | null;
+}) {
+  const t = today();
+  const steps = new Map(summary.map((r) => [r.day, r.steps]));
+  const protein = new Map(nutrition.filter((m) => m.metric === "protein").map((m) => [m.day, m.value]));
+  const food = new Set(nutrition.filter((m) => m.metric === "dietary_energy").map((m) => m.day));
+  // The Shortcut sends complete days only, so today (and anything after the last upload) is pending.
+  const pending = (d: string) => d >= t || !lastHealthDay || d > lastHealthDay;
+
+  const stepsToday = steps.get(t) ?? null;
+  const stepStreak = streak((d) => {
+    const v = steps.get(d);
+    if (d === t) return v != null && v >= goals.steps ? true : null;   // today counts once hit
+    return v != null && v >= goals.steps;
+  });
+  const proteinStreak = streak((d) => (pending(d) ? null : (protein.get(d) ?? 0) >= goals.protein));
+  const foodStreak = streak((d) => (pending(d) ? null : food.has(d)));
+  const proteinDay = [...protein.keys()].filter((d) => d < t).sort().pop() ?? null;   // latest complete day
+  const proteinVal = proteinDay ? protein.get(proteinDay)! : null;
+
   return (
-    <>
-      <h2>Nutrition <span className="muted small">{relativeDay(day)}</span></h2>
-      <div className="tiles">
-        {NUTRITION.map((m) => {
-          const def = METRICS[m];
-          const v = get(m);
-          const a = avg(m);
-          return (
-            <StatTile key={m} label={def.label} value={fmt(v)} unit={def.unit}
-              note={a != null ? `30-day avg ${fmt(a)} ${def.unit}` : undefined} />
-          );
-        })}
+    <section className="card goals" aria-label="Daily goals">
+      <div className="section-head">
+        <h2>Daily goals</h2>
+        <Link className="link-btn" href="/log/?tab=goals">Edit</Link>
       </div>
-    </>
+
+      <div className="goal">
+        <div className="goal-top">
+          <span className="goal-name">Steps <span className="muted small">today so far</span></span>
+          <Streak days={stepStreak} />
+        </div>
+        <div className="goal-nums">
+          <span><span className="num-display">{fmt(stepsToday)}</span><span className="unit">/ {fmt(goals.steps)}</span></span>
+          {stepsToday != null && stepsToday >= goals.steps && <Badge celebrate>Goal hit</Badge>}
+        </div>
+        <ProgressBar value={stepsToday ?? 0} max={goals.steps} label="Steps toward today's goal" />
+      </div>
+
+      <div className="goal">
+        <div className="goal-top">
+          <span className="goal-name">Protein <span className="muted small">{proteinDay ? relativeDay(proteinDay) : "nothing logged"}</span></span>
+          <Streak days={proteinStreak} />
+        </div>
+        <div className="goal-nums">
+          <span><span className="num-display">{fmt(proteinVal)}</span><span className="unit">/ {fmt(goals.protein)} g</span></span>
+          {proteinVal != null && proteinVal >= goals.protein && <Badge>Goal hit</Badge>}
+        </div>
+        <ProgressBar value={proteinVal ?? 0} max={goals.protein} label="Protein toward goal" />
+      </div>
+
+      <div className="goal goal-inline">
+        <span className="goal-name">Food logged <span className="muted small">days in a row</span></span>
+        <Streak days={foodStreak} />
+      </div>
+    </section>
   );
 }
 
-function Body({ latest }: { latest: Record<string, DailyMetric> }) {
-  if (!Object.keys(latest).length) return null;
+// ---------- Strain gauge + last 7 days ----------
+
+function StrainCard({ summary, current }: { summary: SummaryRow[]; current?: SummaryRow }) {
+  const t = today();
+  const byDay = new Map(summary.map((r) => [r.day, r.strain]));
+  const days = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
+  const strain = current?.strain ?? null;
+  const isToday = current?.day === t;
   return (
-    <>
-      <h2>Body</h2>
-      <div className="tiles">
-        {BODY.map((m) => {
-          const def = METRICS[m];
-          const r = latest[m];
-          return (
-            <StatTile key={m} label={def.label} value={fmt(r?.value, def.decimals)} unit={def.unit}
-              note={r ? `measured ${relativeDay(r.day)}` : "no reading yet"} />
-          );
-        })}
+    <section className="card strain" aria-label="Strain">
+      <div className="section-head">
+        <h2>Strain</h2>
+        <span className="muted small">{isToday ? "today so far" : current ? relativeDay(current.day) : ""}</span>
       </div>
-    </>
+      <div className="strain-body">
+        <Ring value={strain} max={21} color="var(--strain)" size={132} stroke={11} sweep={270}
+          label={`Strain ${fmt(strain, 1)} of 21`}>
+          <div className="ring-center">
+            <span className="num-display strain-num">{fmt(strain, 1)}</span>
+            <span className="muted small">of 21</span>
+          </div>
+        </Ring>
+        <div className="week" role="img"
+          aria-label={`Strain, last 7 days: ${days.map((d) => `${shortDay(d)} ${fmt(byDay.get(d) ?? null, 1)}`).join(", ")}`}>
+          {days.map((d) => {
+            const v = byDay.get(d) ?? null;
+            return (
+              <div key={d} className={d === t ? "week-col now" : "week-col"} title={`${longDay(d)}: ${fmt(v, 1)}`}>
+                <div className="week-track"><span style={{ height: `${v == null ? 0 : Math.max(4, (v / 21) * 100)}%` }} /></div>
+                <span className="week-day">{longDay(d).slice(0, 2)}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------- Body composition ----------
+
+function BodyCard({ latest }: { latest: Record<string, DailyMetric> }) {
+  const any = BODY.some((m) => latest[m]);
+  return (
+    <section className="section">
+      <div className="section-head"><h2>Body</h2></div>
+      {any ? (
+        <div className="card body-row">
+          {BODY.map((m) => {
+            const def = METRICS[m];
+            const r = latest[m];
+            return (
+              <div key={m}>
+                <span className="label">{def.label}</span>
+                <div><span className="num-display body-num">{fmt(r?.value, def.decimals)}</span>{r && <span className="unit">{def.unit}</span>}</div>
+                <span className="muted small">{r ? relativeDay(r.day) : "no reading"}</span>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <EmptyState title="No body readings yet"
+          body="Weigh in on your InBody or scale with Apple Health sync on, or log a measurement by hand."
+          action={{ label: "Log a measurement", href: "/log/" }} />
+      )}
+    </section>
   );
 }

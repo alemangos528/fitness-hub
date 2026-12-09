@@ -4,33 +4,50 @@ import { usePathname } from "next/navigation";
 import { DEMO } from "@/lib/supabase";
 import { signOut } from "./AuthGate";
 
+const ICONS = {
+  today: <><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 7.6 10.5" strokeWidth="3" /></>,
+  activity: <path d="M3 12h4l3-7 4 14 3-7h4" />,
+  trends: <path d="M4 19V5M4 19h16M8 15l4-4 3 3 5-6" />,
+  log: <path d="M12 5v14M5 12h14" />,
+};
+
 const TABS = [
-  { href: "/", label: "Today", icon: "M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" },
-  { href: "/trends/", label: "Trends", icon: "M3 17l5-5 4 4 8-8M15 8h5v5" },
-  { href: "/log/", label: "Log", icon: "M12 5v14M5 12h14" },
-];
+  { href: "/", label: "Today", icon: ICONS.today },
+  { href: "/activity/", label: "Activity", icon: ICONS.activity },
+  { href: "/trends/", label: "Trends", icon: ICONS.trends },
+  { href: "/log/", label: "Log", icon: ICONS.log },
+] as const;
 
 export default function Nav() {
   const path = usePathname();
   const norm = (p: string) => (p.endsWith("/") ? p : p + "/");
   return (
-    <nav className="tabs" aria-label="Main">
-      <span className="brand">Fitness Hub</span>
+    <nav className="nav" aria-label="Main">
+      <span className="nav-brand" aria-hidden="true">
+        <svg width="36" height="36" viewBox="0 0 512 512">
+          <rect width="512" height="512" rx="112" fill="var(--text)" />
+          <path d="M96 300 L176 300 L214 196 L268 372 L314 240 L338 300 L416 300" fill="none"
+            stroke="var(--effort)" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
       {TABS.map((t) => {
-        const active = norm(path) === norm(t.href);
+        const active = norm(path) === t.href;
         return (
-          <Link key={t.href} href={t.href} className={active ? "tab active" : "tab"}
-            aria-current={active ? "page" : undefined}>
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-              <path d={t.icon} fill="none" stroke="currentColor" strokeWidth="2"
-                strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+          <Link key={t.href} href={t.href} className="nav-item" aria-current={active ? "page" : undefined}>
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{t.icon}</svg>
             <span>{t.label}</span>
           </Link>
         );
       })}
       {!DEMO && (
-        <button className="tab signout" onClick={() => signOut()}>Sign out</button>
+        <button className="nav-item nav-signout" onClick={() => signOut()}>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" />
+          </svg>
+          <span>Sign out</span>
+        </button>
       )}
     </nav>
   );

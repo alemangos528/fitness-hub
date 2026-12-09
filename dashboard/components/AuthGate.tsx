@@ -1,8 +1,9 @@
 "use client";
-// Shows the login form until you're signed in. In demo mode, skips login entirely.
+// Shows the sign-in screen until you're signed in. In demo mode, skips sign-in entirely.
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { DEMO, supabase } from "@/lib/supabase";
+import { Button, Skeleton } from "./ui";
 
 export default function AuthGate({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(DEMO ? null : undefined);
@@ -20,21 +21,30 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  if (DEMO) {
+  if (DEMO) return <>{children}</>;
+  if (configError) {
     return (
-      <>
-        <div className="demo-banner" role="note">Sample data: not your real numbers</div>
-        {children}
-      </>
+      <main className="signin">
+        <div className="state-box error" role="alert">
+          <span className="state-icon" aria-hidden="true">!</span>
+          <h3>The app isn&apos;t connected to Supabase</h3>
+          <p className="muted small">{configError}</p>
+        </div>
+      </main>
     );
   }
-  if (configError) return <main className="center-page"><p className="error">{configError}</p></main>;
-  if (session === undefined) return <main className="center-page"><p className="muted">Loading…</p></main>;
-  if (!session) return <LoginForm />;
+  if (session === undefined) {
+    return (
+      <main className="signin" aria-busy="true">
+        <div className="card signin-card"><Skeleton h={32} w="60%" /><Skeleton h={48} /><Skeleton h={48} /><Skeleton h={52} /></div>
+      </main>
+    );
+  }
+  if (!session) return <SignIn />;
   return <>{children}</>;
 }
 
-function LoginForm() {
+function SignIn() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -44,27 +54,36 @@ function LoginForm() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { error } = await supabase().auth.signInWithPassword({ email, password });
-    if (error) setError(error.message);
+    try {
+      const { error } = await supabase().auth.signInWithPassword({ email, password });
+      if (error) setError(error.message === "Invalid login credentials" ? "Wrong email or password." : error.message);
+    } catch {
+      setError("Can't reach the server. Check your connection and try again.");
+    }
     setBusy(false);
   }
 
   return (
-    <main className="center-page">
-      <form className="card login" onSubmit={submit}>
+    <main className="signin">
+      <form className="card signin-card form" onSubmit={submit} noValidate={false}>
+        <svg width="44" height="44" viewBox="0 0 512 512" aria-hidden="true">
+          <rect width="512" height="512" rx="112" fill="var(--text)" />
+          <path d="M96 300 L176 300 L214 196 L268 372 L314 240 L338 300 L416 300" fill="none"
+            stroke="var(--effort)" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
         <h1>Fitness Hub</h1>
-        <label>
-          Email
+        <label className="field">
+          <span>Email</span>
           <input type="email" autoComplete="username" required value={email}
-            onChange={(e) => setEmail(e.target.value)} />
+            aria-invalid={error ? true : undefined} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        <label>
-          Password
+        <label className="field">
+          <span>Password</span>
           <input type="password" autoComplete="current-password" required value={password}
-            onChange={(e) => setPassword(e.target.value)} />
+            aria-invalid={error ? true : undefined} onChange={(e) => setPassword(e.target.value)} />
         </label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" className="primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        {error && <p className="form-msg bad" role="alert">{error}</p>}
+        <Button type="submit" variant="primary" block loading={busy}>{busy ? "Signing in" : "Sign in"}</Button>
       </form>
     </main>
   );

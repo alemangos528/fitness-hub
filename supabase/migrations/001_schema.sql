@@ -110,6 +110,15 @@ create table if not exists public.measurements (
 );
 create index if not exists measurements_metric_idx on public.measurements (metric, measured_at desc);
 
+-- ---------- Daily goals (edited in the dashboard; drive progress bars and streaks) ----------
+create table if not exists public.goals (
+  metric      text primary key,   -- 'steps' (from WHOOP), 'protein' (g, from MyFitnessPal)
+  target      numeric not null check (target > 0),
+  updated_at  timestamptz not null default now()
+);
+insert into public.goals (metric, target) values ('steps', 10000), ('protein', 150)
+on conflict (metric) do nothing;
+
 -- ---------- Log of every sync / ingest (for "last synced" on the dashboard) ----------
 create table if not exists public.sync_runs (
   id        bigint generated always as identity primary key,
@@ -129,6 +138,7 @@ alter table public.workouts       enable row level security;
 alter table public.daily_metrics  enable row level security;
 alter table public.measurements   enable row level security;
 alter table public.sync_runs      enable row level security;
+alter table public.goals          enable row level security;
 
 -- Read-only for synced data
 drop policy if exists owner_read on public.whoop_cycles;
@@ -145,8 +155,10 @@ create policy owner_read on public.sync_runs      for select to authenticated us
 -- Full access where you enter things by hand
 drop policy if exists owner_all on public.workouts;
 drop policy if exists owner_all on public.measurements;
+drop policy if exists owner_all on public.goals;
 create policy owner_all on public.workouts     for all to authenticated using (public.is_owner()) with check (public.is_owner());
 create policy owner_all on public.measurements for all to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy owner_all on public.goals        for all to authenticated using (public.is_owner()) with check (public.is_owner());
 
 -- ---------- Handy view for the dashboard ----------
 -- A WHOOP cycle starts when you fall asleep, so its start time can land on either
