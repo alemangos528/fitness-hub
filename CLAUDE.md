@@ -9,7 +9,7 @@ Owner uses it on iPhone and iPad.
 - **Apple Health**: hub for Apple Watch, MyFitnessPal (calories/macros) and InBody (body composition).
   An iPhone Shortcut POSTs daily totals to `supabase/functions/health-ingest`, which converts units,
   skips zeros, and ignores `steps`.
-- **Manual entries**: `measurements` table (waist, vertical jump, 1k time, etc.) and `workouts`.
+- **Manual entries**: `measurements` table (waist, vertical jump, 1k time, etc.), `workouts` (id `manual:<uuid>`, only those are deletable) and `goals`.
 - Not used: Strava API (needs a paid subscription; runs come from the watch anyway) and the MyFitnessPal API (closed).
 
 ## Stack
@@ -29,9 +29,10 @@ Owner uses it on iPhone and iPad.
 - [x] Schema (`supabase/migrations/001_schema.sql`)
 - [x] WHOOP OAuth + sync, Apple Health ingest endpoint
 - [ ] Not yet deployed or tested against real accounts
-- [x] Dashboard v1 (`dashboard/`): Today, Trends, Log pages; static Next.js export on Vercel, installable on iPhone/iPad. Demo mode: `npm run demo`.
-- [ ] Dashboard: workouts page, 7-day average lines on trends, goals/targets
+- [x] Dashboard (`dashboard/`): Today, Activity, Trends, Log pages; static Next.js export on Vercel, installable on iPhone/iPad, light + dark. Demo mode: `npm run demo` (`?state=loading|empty|error` forces a state).
+- [x] UI follows `.claude/skills/fitness-ui-system` (tokens in `dashboard/app/globals.css`, shared parts in `dashboard/components/ui.tsx`).
+- [x] Goals (`goals` table: steps, protein), streaks, PR badges, manual workout entry
+- [ ] Dashboard: 7-day average lines on trends
 - [ ] Apple Health `export.xml` backfill script
-- [x] Manual measurement form (Log page); [ ] manual workout entry
 
 See README.md for setup steps.
