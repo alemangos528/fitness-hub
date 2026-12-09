@@ -432,3 +432,13 @@ th { color: var(--text-2); font-size: 12px; font-weight: 600; text-transform: up
 @media (min-width: 768px) { .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .trends { transition: opacity var(--base); }
 .trends h2 { margin: 28px 0 12px; }
+
+/* ---------- Log ---------- */
+.log-grid { align-items: start; }
+.pad { padding: 16px; }
+.section-head.pad { padding-bottom: 0; margin-bottom: 4px; }
+.best { margin: -4px 0 0; display: flex; align-items: baseline; gap: 8px; }
+.best .num-display { font-size: 22px; }
+.history-val { font-size: 22px; }
+.row-item .label { margin-right: 6px; }
+.form-msg { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
