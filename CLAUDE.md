@@ -13,6 +13,7 @@ Owner uses it on iPhone and iPad.
 - Not used: Strava API (needs a paid subscription; runs come from the watch anyway) and the MyFitnessPal API (closed).
 
 ## Stack
+- Dashboard: Next.js (App Router, `output: "export"`), client-side only, reads Supabase with the anon key + user login (RLS does the protecting). No chart library: SVG charts in `dashboard/components/LineChart.tsx` follow the dataviz rules (single series per chart, no dual axes, table view, keyboard + hover readout).
 - Supabase: Postgres + Auth (email, signups disabled) + Edge Functions (Deno/TypeScript) + pg_cron.
 - Edge functions deploy with `--no-verify-jwt` and check the `x-hub-secret` header instead,
   each against its own secret: `SYNC_SECRET` (whoop-sync), `INGEST_SECRET` (health-ingest),
@@ -28,8 +29,9 @@ Owner uses it on iPhone and iPad.
 - [x] Schema (`supabase/migrations/001_schema.sql`)
 - [x] WHOOP OAuth + sync, Apple Health ingest endpoint
 - [ ] Not yet deployed or tested against real accounts
-- [ ] Dashboard: installable web app (Next.js on Vercel) reading Supabase
+- [x] Dashboard v1 (`dashboard/`): Today, Trends, Log pages; static Next.js export on Vercel, installable on iPhone/iPad. Demo mode: `npm run demo`.
+- [ ] Dashboard: workouts page, 7-day average lines on trends, goals/targets
 - [ ] Apple Health `export.xml` backfill script
-- [ ] Manual entry forms
+- [x] Manual measurement form (Log page); [ ] manual workout entry
 
 See README.md for setup steps.

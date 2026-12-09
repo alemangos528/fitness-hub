@@ -1,7 +1,7 @@
 # Fitness Hub: backend (step 1)
 
 Everything is on free tiers: Supabase (database, login, server functions, scheduler) and the WHOOP API.
-The dashboard website comes next and reads from these tables.
+The dashboard website lives in [`dashboard/`](dashboard/README.md) and reads from these tables.
 
 ```
 WHOOP API ──(every 6h)──► whoop-sync ─┐            recovery, sleep, strain, workouts, STEPS
@@ -15,7 +15,7 @@ WHOOP reports steps per cycle (wake-up to next sleep), shown as `steps` in `dail
 
 ## 1. Supabase project
 1. Create a free project at supabase.com.
-2. **Authentication → Users → Add user**: create your own login. Copy its **User UID**.
+2. **Authentication → Users → Add user → Create new user**: your email + a password, tick *Auto Confirm User*. Copy its **User UID**.
 3. **Authentication → Providers / Sign In:** keep Email, and **turn off "Allow new users to sign up"**.
 4. In `migrations/001_schema.sql`, replace `00000000-0000-0000-0000-000000000000` with your User UID,
    then paste the file into the **SQL Editor** and run it. (It's safe to run again after future updates.)
