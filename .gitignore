@@ -4,3 +4,10 @@ supabase/.temp/
 supabase/.branches/
 node_modules/
 .DS_Store
+
+# Apple Health exports and backfill output: personal health data, never commit
+export.zip
+export.xml
+export_cda.xml
+apple_health_export/
+health-backfill*.json
