@@ -1,26 +1,47 @@
-// Pulls recent WHOOP data into the database. Called by pg_cron every few hours.
-// POST with header x-hub-secret. Optional ?days=365 for a one-time backfill (default 3).
-import { adminClient, checkSecret, fetchAll, getAccessToken } from "../_shared/whoop.ts";
+// Pulls recent WHOOP data into the database. Called by pg_cron every 6 hours.
+// POST with header x-hub-secret: <SYNC_SECRET>.
+//   ?days=N   how many days to pull (default 3, max 365 per call)
+//   ?skip=M   end the window M days ago (default 0). For a long backfill, call in chunks:
+//             days=180&skip=0, days=180&skip=180, days=180&skip=360, ...
+import { adminClient, checkSecret, fetchAll, getAccessToken, logRun } from "../_shared/whoop.ts";
 
 const kj2kcal = (kj?: number | null) => (kj == null ? null : Math.round(kj / 4.184));
 const now = () => new Date().toISOString();
+const DAY_MS = 86_400_000;
+
+function intParam(url: URL, name: string, def: number, min: number, max: number): number {
+  const raw = url.searchParams.get(name);
+  const n = raw == null ? def : Math.trunc(Number(raw));
+  if (!Number.isFinite(n)) return def;
+  return Math.min(Math.max(n, min), max);
+}
+
+/** WHOOP added steps to cycles in Sept 2026; accept the field at top level or under score. */
+function stepCount(c: any): number | null {
+  const v = c.step_count ?? c.score?.step_count;
+  return typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null;
+}
 
 Deno.serve(async (req) => {
-  if (!checkSecret(req)) return new Response("Forbidden", { status: 403 });
+  if (req.method !== "POST") return new Response("POST only", { status: 405 });
+  if (!checkSecret(req, "SYNC_SECRET")) return new Response("Forbidden", { status: 403 });
 
-  const days = Math.min(Number(new URL(req.url).searchParams.get("days") ?? 3) || 3, 3650);
-  const start = new Date(Date.now() - days * 86_400_000).toISOString();
+  const url = new URL(req.url);
+  const days = intParam(url, "days", 3, 1, 365);
+  const skip = intParam(url, "skip", 0, 0, 3650);
+  const endMs = Date.now() - skip * DAY_MS;
+  const start = new Date(endMs - days * DAY_MS).toISOString();
+  const end = skip > 0 ? new Date(endMs).toISOString() : undefined;
 
+  const db = adminClient();
   try {
-    const db = adminClient();
     const token = await getAccessToken(db);
 
-    const [cycles, recoveries, sleeps, workouts] = await Promise.all([
-      fetchAll("/v2/cycle", token, start),
-      fetchAll("/v2/recovery", token, start),
-      fetchAll("/v2/activity/sleep", token, start),
-      fetchAll("/v2/activity/workout", token, start),
-    ]);
+    // One collection at a time to stay under WHOOP's rate limit.
+    const cycles = await fetchAll("/v2/cycle", token, start, end);
+    const recoveries = await fetchAll("/v2/recovery", token, start, end);
+    const sleeps = await fetchAll("/v2/activity/sleep", token, start, end);
+    const workouts = await fetchAll("/v2/activity/workout", token, start, end);
 
     const upsert = async (table: string, rows: unknown[], onConflict: string) => {
       if (!rows.length) return;
@@ -36,6 +57,7 @@ Deno.serve(async (req) => {
       kilojoule: c.score?.kilojoule ?? null,
       avg_hr: c.score?.average_heart_rate ?? null,
       max_hr: c.score?.max_heart_rate ?? null,
+      step_count: stepCount(c),
       raw: c,
       updated_at: now(),
     })), "id");
@@ -82,17 +104,22 @@ Deno.serve(async (req) => {
       updated_at: now(),
     })), "id");
 
-    return Response.json({
-      ok: true,
+    const result = {
       since: start,
+      until: end ?? "now",
       counts: {
         cycles: cycles.length,
+        cycles_with_steps: cycles.filter((c) => stepCount(c) != null).length,
         recovery: recoveries.length,
         sleep: sleeps.length,
         workouts: workouts.length,
       },
-    });
+    };
+    await logRun(db, "whoop-sync", true, result);
+    return Response.json({ ok: true, ...result });
   } catch (e) {
-    return Response.json({ ok: false, error: (e as Error).message }, { status: 500 });
+    const error = (e as Error).message;
+    await logRun(db, "whoop-sync", false, { since: start, error });
+    return Response.json({ ok: false, error }, { status: 500 });
   }
 });

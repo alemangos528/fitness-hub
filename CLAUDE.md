@@ -5,16 +5,24 @@ Owner uses it on iPhone and iPad.
 
 ## Data sources
 - **WHOOP**: official API v2 (OAuth). Synced every 6h by `supabase/functions/whoop-sync` (pg_cron, see `supabase/cron.sql`).
+  **Steps come from WHOOP** (`whoop_cycles.step_count`, added to the API Sept 2026): the owner doesn't always wear the Apple Watch.
 - **Apple Health**: hub for Apple Watch, MyFitnessPal (calories/macros) and InBody (body composition).
-  An iPhone Shortcut POSTs daily totals to `supabase/functions/health-ingest`.
+  An iPhone Shortcut POSTs daily totals to `supabase/functions/health-ingest`, which converts units,
+  skips zeros, and ignores `steps`.
 - **Manual entries**: `measurements` table (waist, vertical jump, 1k time, etc.) and `workouts`.
 - Not used: Strava API (needs a paid subscription; runs come from the watch anyway) and the MyFitnessPal API (closed).
 
 ## Stack
 - Supabase: Postgres + Auth (email, signups disabled) + Edge Functions (Deno/TypeScript) + pg_cron.
-- Edge functions deploy with `--no-verify-jwt` and check the `x-hub-secret` header instead.
-- RLS: `public.is_owner()` checks the owner's email.
-- Timezone: America/Monterrey.
+- Edge functions deploy with `--no-verify-jwt` and check the `x-hub-secret` header instead,
+  each against its own secret: `SYNC_SECRET` (whoop-sync), `INGEST_SECRET` (health-ingest),
+  `CONNECT_SECRET` (whoop-oauth; unset after connecting, which disables the function).
+- RLS: `public.is_owner()` checks the owner's user ID (`auth.uid()`).
+- `001_schema.sql` is re-runnable: use `if not exists` / `add column if not exists` / drop-and-create for policies and views.
+- WHOOP token refresh is guarded by `oauth_tokens.refresh_lock_until` (refresh tokens rotate).
+- WHOOP rate limit ~100 req/min: requests are paced and collections fetched sequentially.
+- Every run logs to `sync_runs`.
+- Timezone: America/Monterrey. `daily_summary` dates a cycle by its sleep's wake-up time.
 
 ## Status
 - [x] Schema (`supabase/migrations/001_schema.sql`)
