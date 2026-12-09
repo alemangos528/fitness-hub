@@ -1,10 +1,13 @@
 "use client";
 import { useMemo, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { useAsync } from "@/lib/useAsync";
 import { deleteWorkout, getWorkouts } from "@/lib/data";
 import { fmt } from "@/lib/format";
 import { durationMin, thisMonth, workoutRecords } from "@/lib/progress";
 import ActivityCard, { fmtMinutes } from "@/components/ActivityCard";
+import WorkoutSheet from "@/components/WorkoutSheet";
+import { CountUp, EASE_OUT, Rise, SPRING, Stagger } from "@/components/motion";
 import { Button, ButtonLink, EmptyState, ErrorState, PageHead, Segmented, Skeleton } from "@/components/ui";
 import type { Workout } from "@/lib/types";
 
@@ -14,8 +17,7 @@ export default function ActivityPage() {
   const { data, error, loading, reload } = useAsync(() => getWorkouts(500), []);
   const [sport, setSport] = useState("All");
   const [shown, setShown] = useState(PAGE);
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [open, setOpen] = useState<Workout | null>(null);
 
   const workouts = data ?? [];
   const records = useMemo(() => workoutRecords(workouts), [workouts]);
@@ -28,17 +30,8 @@ export default function ActivityPage() {
   const list = sport === "All" ? workouts : workouts.filter((w) => (w.sport ?? "Workout") === sport);
 
   async function remove(w: Workout) {
-    if (!confirm(`Delete ${w.sport ?? "this workout"}? This can't be undone.`)) return;
-    setDeleting(w.id);
-    setActionError(null);
-    try {
-      await deleteWorkout(w.id);
-      reload();
-    } catch (e) {
-      setActionError((e as Error).message);
-    } finally {
-      setDeleting(null);
-    }
+    await deleteWorkout(w.id);   // a throw shows in the sheet
+    reload();
   }
 
   return (
@@ -51,26 +44,34 @@ export default function ActivityPage() {
             body="WHOOP workouts show up here after the next sync. Did something without the band? Add it by hand."
             action={{ label: "Log your first workout", href: "/log/?tab=workout" }} />
         ) : (
-          <div className="stack" style={{ opacity: loading ? 0.6 : 1 }}>
-            <MonthSummary workouts={workouts} />
+          <Stagger className="stack" style={{ opacity: loading ? 0.6 : 1 }}>
+            <Rise><MonthSummary workouts={workouts} /></Rise>
             {sports.length > 2 && (
-              <div className="scroll-x">
+              <Rise className="scroll-x">
                 <Segmented label="Sport" value={sport} onChange={(s) => { setSport(s); setShown(PAGE); }}
                   options={sports.map((s) => ({ value: s, label: s }))} />
-              </div>
+              </Rise>
             )}
-            {actionError && <p className="form-msg bad" role="alert">{actionError}</p>}
-            <div className="grid-2">
-              {list.slice(0, shown).map((w) => (
-                <ActivityCard key={w.id} w={w} badges={records.get(w.id)}
-                  onDelete={() => remove(w)} deleting={deleting === w.id} />
-              ))}
-            </div>
+            <Rise>
+              {/* Cards glide into place when the filter changes. */}
+              <motion.div className="feed" layout transition={SPRING}>
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {list.slice(0, shown).map((w) => (
+                    <motion.div key={w.id} layout transition={SPRING}
+                      initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.15, ease: EASE_OUT } }}>
+                      <ActivityCard w={w} badges={records.get(w.id)} onOpen={() => setOpen(w)} />
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              </motion.div>
+            </Rise>
             {list.length > shown && (
               <Button onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, list.length - shown)} more</Button>
             )}
-          </div>
+          </Stagger>
         )}
+      <WorkoutSheet w={open} badges={open ? records.get(open.id) : []} onClose={() => setOpen(null)} onDelete={remove} />
     </main>
   );
 }
@@ -84,9 +85,9 @@ function MonthSummary({ workouts }: { workouts: Workout[] }) {
     <section className="card month" aria-label={`${name} so far`}>
       <span className="label">{name} so far</span>
       <dl className="activity-stats">
-        <div><dt className="label">Workouts</dt><dd className="num-display">{month.length}</dd></div>
-        <div><dt className="label">Time</dt><dd className="num-display">{fmtMinutes(minutes)}</dd></div>
-        <div><dt className="label">Distance</dt><dd className="num-display">{fmt(km, 1)}<span className="unit">km</span></dd></div>
+        <div><dt className="label">Workouts</dt><dd className="num-display"><CountUp value={month.length} format={(v) => fmt(v)} /></dd></div>
+        <div><dt className="label">Time</dt><dd className="num-display"><CountUp value={minutes} format={fmtMinutes} /></dd></div>
+        <div><dt className="label">Distance</dt><dd className="num-display"><CountUp value={km} format={(v) => fmt(v, 1)} /><span className="unit">km</span></dd></div>
       </dl>
     </section>
   );

@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { motion } from "motion/react";
+import { SPRING } from "./motion";
 import { DEMO } from "@/lib/supabase";
 import { signOut } from "./AuthGate";
 
@@ -34,9 +36,12 @@ export default function Nav() {
         const active = norm(path) === t.href;
         return (
           <Link key={t.href} href={t.href} className="nav-item" aria-current={active ? "page" : undefined}>
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2"
-              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{t.icon}</svg>
-            <span>{t.label}</span>
+            {/* One indicator, shared between tabs: it slides to the tab you open. */}
+            {active && <motion.span layoutId="nav-indicator" className="nav-indicator" transition={SPRING} />}
+            <motion.svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+              whileTap={{ scale: 0.82 }} animate={{ scale: active ? 1.08 : 1 }} transition={SPRING}>{t.icon}</motion.svg>
+            <span className="nav-label">{t.label}</span>
           </Link>
         );
       })}

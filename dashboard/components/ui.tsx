@@ -2,7 +2,10 @@
 // Shared UI primitives. Every interactive one has hover, press, focus-visible,
 // loading and disabled states defined in globals.css.
 import Link from "next/link";
+import { useEffect, useId, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { DEMO } from "@/lib/supabase";
+import { Burst, EASE_OUT, SPRING } from "./motion";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 // ---------- Button ----------
@@ -27,14 +30,47 @@ export function Button({
   );
 }
 
+/**
+ * Delete without a pop-up: the first tap arms it (turns red and says so), a second tap within
+ * 4 s deletes. Errors from `onConfirm` are shown under it.
+ */
+export function ConfirmDelete({ onConfirm, label = "Delete", armedLabel = "Tap again to delete", size, block, name }: {
+  onConfirm: () => Promise<void>; label?: string; armedLabel?: string; size?: "small"; block?: boolean; name?: string;
+}) {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <span className={block ? "confirm block" : "confirm"}>
+      <Button variant="danger" size={size === "small" ? "small" : "normal"} block={block} loading={busy}
+        className={armed ? "armed" : undefined} aria-label={name ? `${armed ? armedLabel : label}: ${name}` : undefined}
+        onClick={async () => {
+          if (!armed) { setArmed(true); setError(null); return; }
+          setBusy(true);
+          try { await onConfirm(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); setArmed(false); }
+        }}>
+        {armed ? (size === "small" ? "Sure?" : armedLabel) : label}
+      </Button>
+      {error && <span className="form-msg bad" role="alert">{error}</span>}
+    </span>
+  );
+}
+
 export function ButtonLink({ href, children, variant = "primary" }: { href: string; children: ReactNode; variant?: "primary" | "secondary" }) {
   return <Link href={href} className={variant === "primary" ? "btn primary" : "btn"}>{children}</Link>;
 }
 
 // ---------- Segmented control (radio group) ----------
+// The selected pill slides to the option you tap (shared layout animation).
 export function Segmented<T extends string | number>({
   options, value, onChange, label,
 }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; label: string }) {
+  const id = useId();
   return (
     <div className="seg-group" role="radiogroup" aria-label={label}
       onKeyDown={(e) => {
@@ -46,13 +82,17 @@ export function Segmented<T extends string | number>({
           (e.currentTarget.children[next] as HTMLElement)?.focus();
         }
       }}>
-      {options.map((o) => (
-        <button key={String(o.value)} type="button" role="radio" className="seg"
-          aria-checked={o.value === value} tabIndex={o.value === value ? 0 : -1}
-          onClick={() => onChange(o.value)}>
-          {o.label}
-        </button>
-      ))}
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <motion.button key={String(o.value)} type="button" role="radio" className="seg"
+            aria-checked={on} tabIndex={on ? 0 : -1} whileTap={{ scale: 0.94 }} transition={SPRING}
+            onClick={() => onChange(o.value)}>
+            {on && <motion.span layoutId={`seg${id}`} className="seg-pill" transition={SPRING} aria-hidden="true" />}
+            <span className="seg-label">{o.label}</span>
+          </motion.button>
+        );
+      })}
     </div>
   );
 }
@@ -98,10 +138,12 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 // ---------- Data primitives ----------
 export function ProgressBar({ value, max, label }: { value: number; max: number; label: string }) {
   const pct = Math.max(0, Math.min(100, (value / max) * 100));
+  const reduce = useReducedMotion();
   return (
     <div className={pct >= 100 ? "progress done" : "progress"} role="progressbar"
       aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={Math.round(value)}>
-      <span style={{ width: `${pct}%` }} />
+      <motion.span initial={reduce ? false : { width: "0%" }} animate={{ width: `${pct}%` }}
+        transition={{ duration: 0.9, ease: EASE_OUT, delay: 0.15 }} />
     </div>
   );
 }
@@ -118,15 +160,17 @@ export function Ring({
   const arc = (c * sweep) / 360;
   const frac = value == null ? 0 : Math.max(0, Math.min(1, value / max));
   const rotate = sweep === 360 ? -90 : 90 + (360 - sweep) / 2;
+  const reduce = useReducedMotion();
   return (
     <div className="ring" style={{ width: size, height: size, position: "relative" }} role="img" aria-label={label}>
       <svg width={size} height={size} style={{ transform: `rotate(${rotate}deg)` }} aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--track)" strokeWidth={stroke}
           strokeDasharray={`${arc} ${c}`} strokeLinecap="round" />
         {frac > 0 && (
-          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke}
-            strokeDasharray={`${arc * frac} ${c}`} strokeLinecap="round"
-            style={{ transition: "stroke-dasharray var(--base) ease-out" }} />
+          <motion.circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke}
+            strokeLinecap="round"
+            initial={reduce ? false : { strokeDasharray: `0 ${c}` }} animate={{ strokeDasharray: `${arc * frac} ${c}` }}
+            transition={{ duration: 1.1, ease: EASE_OUT, delay: 0.1 }} />
         )}
       </svg>
       <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", textAlign: "center" }}>
@@ -152,8 +196,21 @@ export function Streak({ days, unit = "day" }: { days: number; unit?: string }) 
   );
 }
 
+/** `celebrate` pops the badge in with a burst of sparks: for things just earned. */
 export function Badge({ children, celebrate }: { children: ReactNode; celebrate?: boolean }) {
-  return <span className={celebrate ? "badge celebrate" : "badge"}>{children}</span>;
+  return (
+    <span className={celebrate ? "badge celebrate" : "badge"}>
+      {celebrate && <Burst />}
+      {children}
+    </span>
+  );
+}
+
+export function Chevron() {
+  return (
+    <svg className="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+  );
 }
 
 export type Zone = "green" | "yellow" | "red";

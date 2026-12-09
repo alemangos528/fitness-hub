@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { useState } from "react";
+import { motion } from "motion/react";
 import { useAsync } from "@/lib/useAsync";
 import {
   getDailyMetrics, getGoals, getLastHealthDay, getLatestMetrics, getSummary, getSyncStatus, getWorkouts,
@@ -10,10 +12,15 @@ import { METRICS, recoveryZone } from "@/lib/metrics";
 import { streak, workoutRecords } from "@/lib/progress";
 import ActivityCard from "@/components/ActivityCard";
 import SyncStatus from "@/components/SyncStatus";
+import WorkoutSheet from "@/components/WorkoutSheet";
+import { CountUp, EASE_OUT, Rise, Stagger, TapLink } from "@/components/motion";
 import {
-  Badge, EmptyState, ErrorState, PageHead, ProgressBar, Ring, Skeleton, Streak, ZonePill,
+  Badge, Chevron, EmptyState, ErrorState, PageHead, ProgressBar, Ring, Skeleton, Streak, ZonePill,
 } from "@/components/ui";
-import type { DailyMetric, Goals, SummaryRow } from "@/lib/types";
+import type { DailyMetric, Goals, SummaryRow, Workout } from "@/lib/types";
+
+/** Every number on Today opens its chart on Trends. */
+const trend = (metric: string) => `/trends/?focus=${metric}`;
 
 const BODY = ["body_mass", "body_fat_percentage", "lean_body_mass"];
 const ZONE_COLOR = { green: "var(--rec-green)", yellow: "var(--rec-yellow)", red: "var(--rec-red)" };
@@ -62,6 +69,7 @@ function TodayBody({ summary, nutrition, body, workouts, goals, lastHealthDay, d
   const latest = [...summary].reverse().find((r) => r.recovery_score != null);
   const current = summary[summary.length - 1];
   const records = workoutRecords(workouts);
+  const [open, setOpen] = useState<Workout | null>(null);
 
   if (!summary.length && !workouts.length && !nutrition.length) {
     return (
@@ -75,30 +83,33 @@ function TodayBody({ summary, nutrition, body, workouts, goals, lastHealthDay, d
   }
 
   return (
-    <div className="stack" style={{ opacity: dim ? 0.6 : 1 }}>
-      {latest ? <RecoveryHero row={latest} history={summary} /> : (
-        <EmptyState icon="○" title="No recovery yet"
-          body="WHOOP scores recovery after you sleep with the band on. It'll appear here after the next sync." />
-      )}
+    <Stagger className="stack" style={{ opacity: dim ? 0.6 : 1 }}>
+      <Rise>
+        {latest ? <RecoveryHero row={latest} history={summary} /> : (
+          <EmptyState icon="○" title="No recovery yet"
+            body="WHOOP scores recovery after you sleep with the band on. It'll appear here after the next sync." />
+        )}
+      </Rise>
 
-      <div className="grid-2">
+      <Rise className="grid-2">
         <GoalsCard summary={summary} nutrition={nutrition} goals={goals} lastHealthDay={lastHealthDay} />
         <StrainCard summary={summary} current={current} />
-      </div>
+      </Rise>
 
-      <section className="section">
+      <Rise className="section">
         <div className="section-head">
           <h2>Latest activity</h2>
-          {workouts.length > 0 && <Link className="link-btn" href="/activity/">All activity →</Link>}
+          {workouts.length > 0 && <Link className="link-btn" href="/activity/">All activity <Chevron /></Link>}
         </div>
         {workouts.length
-          ? <ActivityCard w={workouts[0]} badges={records.get(workouts[0].id)} />
+          ? <ActivityCard w={workouts[0]} badges={records.get(workouts[0].id)} onOpen={() => setOpen(workouts[0])} />
           : <EmptyState title="No workouts yet" body="WHOOP workouts appear after the next sync, or add one by hand."
               action={{ label: "Log a workout", href: "/log/?tab=workout" }} />}
-      </section>
+      </Rise>
 
-      <BodyCard latest={body} />
-    </div>
+      <Rise><BodyCard latest={body} /></Rise>
+      <WorkoutSheet w={open} badges={open ? records.get(open.id) : []} onClose={() => setOpen(null)} />
+    </Stagger>
   );
 }
 
@@ -113,21 +124,23 @@ function RecoveryHero({ row, history }: { row: SummaryRow; history: SummaryRow[]
   const base = history.filter((r) => r.day !== row.day && r.day >= addDays(row.day, -30));
   return (
     <section className="card today-hero" aria-label="Recovery">
-      <Ring value={score} max={100} color={ZONE_COLOR[z]} size={184} stroke={14}
-        label={`Recovery ${fmt(score)} percent, ${zone.label} zone`}>
-        <div className="ring-center">
-          <span className="label">Recovery</span>
-          <span className="num-display hero-num">{fmt(score)}<span className="pct">%</span></span>
-          <ZonePill zone={z} />
-        </div>
-      </Ring>
+      <TapLink href={trend("recovery_score")} className="tap ring-link" aria-label={`Recovery ${fmt(score)} percent, ${zone.label} zone. Open recovery trend`}>
+        <Ring value={score} max={100} color={ZONE_COLOR[z]} size={184} stroke={14}
+          label={`Recovery ${fmt(score)} percent, ${zone.label} zone`}>
+          <div className="ring-center">
+            <span className="label">Recovery</span>
+            <span className="num-display hero-num"><CountUp value={score} format={(v) => fmt(v)} duration={1.1} /><span className="pct">%</span></span>
+            <ZonePill zone={z} />
+          </div>
+        </Ring>
+      </TapLink>
       <div className="readout-wrap">
         <span className="label">{relativeDay(row.day) === "today" ? "Last night" : relativeDay(row.day)} · vs 30-day avg</span>
-        <dl className="readout">
+        <ul className="readout" role="list">
           {(["hrv_ms", "resting_hr", "sleep_performance", "hours_in_bed"] as Key[]).map((k) => (
-            <Readout key={k} k={k} value={row[k]} baseline={mean(base.map((r) => r[k]))} />
+            <li key={k}><Readout k={k} value={row[k]} baseline={mean(base.map((r) => r[k]))} /></li>
           ))}
-        </dl>
+        </ul>
       </div>
     </section>
   );
@@ -150,14 +163,15 @@ function Readout({ k, value, baseline }: { k: Key; value: number | null; baselin
     );
   }
   return (
-    <div className="readout-row">
-      <dt>{def.label}</dt>
-      <dd>
-        <span className="num-display">{fmt(value, def.decimals)}</span>
+    <TapLink href={trend(k)} className="readout-row tap">
+      <span className="readout-name">{def.label}</span>
+      <span className="readout-val">
+        <CountUp className="num-display" value={value} format={(v) => fmt(v, def.decimals)} />
         {value != null && <span className="unit">{unit}</span>}
         {delta}
-      </dd>
-    </div>
+        <Chevron />
+      </span>
+    </TapLink>
   );
 }
 
@@ -191,34 +205,34 @@ function GoalsCard({ summary, nutrition, goals, lastHealthDay }: {
         <Link className="link-btn" href="/log/?tab=goals">Edit</Link>
       </div>
 
-      <div className="goal">
+      <TapLink href={trend("steps")} className="goal tap">
         <div className="goal-top">
           <span className="goal-name">Steps <span className="muted small">today so far</span></span>
           <Streak days={stepStreak} />
         </div>
         <div className="goal-nums">
-          <span><span className="num-display">{fmt(stepsToday)}</span><span className="unit">/ {fmt(goals.steps)}</span></span>
+          <span><CountUp className="num-display" value={stepsToday} format={(v) => fmt(v)} /><span className="unit">/ {fmt(goals.steps)}</span></span>
           {stepsToday != null && stepsToday >= goals.steps && <Badge celebrate>Goal hit</Badge>}
         </div>
         <ProgressBar value={stepsToday ?? 0} max={goals.steps} label="Steps toward today's goal" />
-      </div>
+      </TapLink>
 
-      <div className="goal">
+      <TapLink href={trend("protein")} className="goal tap">
         <div className="goal-top">
           <span className="goal-name">Protein <span className="muted small">{proteinDay ? relativeDay(proteinDay) : "nothing logged"}</span></span>
           <Streak days={proteinStreak} />
         </div>
         <div className="goal-nums">
-          <span><span className="num-display">{fmt(proteinVal)}</span><span className="unit">/ {fmt(goals.protein)} g</span></span>
+          <span><CountUp className="num-display" value={proteinVal} format={(v) => fmt(v)} /><span className="unit">/ {fmt(goals.protein)} g</span></span>
           {proteinVal != null && proteinVal >= goals.protein && <Badge>Goal hit</Badge>}
         </div>
         <ProgressBar value={proteinVal ?? 0} max={goals.protein} label="Protein toward goal" />
-      </div>
+      </TapLink>
 
-      <div className="goal goal-inline">
+      <TapLink href={trend("dietary_energy")} className="goal goal-inline tap">
         <span className="goal-name">Food logged <span className="muted small">days in a row</span></span>
-        <Streak days={foodStreak} />
-      </div>
+        <span className="goal-right"><Streak days={foodStreak} /><Chevron /></span>
+      </TapLink>
     </section>
   );
 }
@@ -232,7 +246,7 @@ function StrainCard({ summary, current }: { summary: SummaryRow[]; current?: Sum
   const strain = current?.strain ?? null;
   const isToday = current?.day === t;
   return (
-    <section className="card strain" aria-label="Strain">
+    <TapLink href={trend("strain")} className="card strain tap" aria-label={`Strain ${fmt(strain, 1)} of 21. Open strain trend`}>
       <div className="section-head">
         <h2>Strain</h2>
         <span className="muted small">{isToday ? "today so far" : current ? relativeDay(current.day) : ""}</span>
@@ -241,24 +255,28 @@ function StrainCard({ summary, current }: { summary: SummaryRow[]; current?: Sum
         <Ring value={strain} max={21} color="var(--strain)" size={132} stroke={11} sweep={270}
           label={`Strain ${fmt(strain, 1)} of 21`}>
           <div className="ring-center">
-            <span className="num-display strain-num">{fmt(strain, 1)}</span>
+            <CountUp className="num-display strain-num" value={strain} format={(v) => fmt(v, 1)} />
             <span className="muted small">of 21</span>
           </div>
         </Ring>
         <div className="week" role="img"
           aria-label={`Strain, last 7 days: ${days.map((d) => `${shortDay(d)} ${fmt(byDay.get(d) ?? null, 1)}`).join(", ")}`}>
-          {days.map((d) => {
+          {days.map((d, i) => {
             const v = byDay.get(d) ?? null;
             return (
               <div key={d} className={d === t ? "week-col now" : "week-col"} title={`${longDay(d)}: ${fmt(v, 1)}`}>
-                <div className="week-track"><span style={{ height: `${v == null ? 0 : Math.max(4, (v / 21) * 100)}%` }} /></div>
+                <div className="week-track">
+                  <motion.span style={{ height: `${v == null ? 0 : Math.max(4, (v / 21) * 100)}%` }}
+                    initial={{ scaleY: 0 }} animate={{ scaleY: 1 }}
+                    transition={{ duration: 0.55, ease: EASE_OUT, delay: 0.2 + i * 0.05 }} />
+                </div>
                 <span className="week-day">{longDay(d).slice(0, 2)}</span>
               </div>
             );
           })}
         </div>
       </div>
-    </section>
+    </TapLink>
   );
 }
 
@@ -270,16 +288,16 @@ function BodyCard({ latest }: { latest: Record<string, DailyMetric> }) {
     <section className="section">
       <div className="section-head"><h2>Body</h2></div>
       {any ? (
-        <div className="card body-row">
+        <div className="card flush body-row">
           {BODY.map((m) => {
             const def = METRICS[m];
             const r = latest[m];
             return (
-              <div key={m}>
+              <TapLink key={m} href={trend(m)} className="tap">
                 <span className="label">{def.label}</span>
-                <div><span className="num-display body-num">{fmt(r?.value, def.decimals)}</span>{r && <span className="unit">{def.unit}</span>}</div>
+                <div><CountUp className="num-display body-num" value={r?.value ?? null} format={(v) => fmt(v, def.decimals)} />{r && <span className="unit">{def.unit}</span>}</div>
                 <span className="muted small">{r ? relativeDay(r.day) : "no reading"}</span>
-              </div>
+              </TapLink>
             );
           })}
         </div>

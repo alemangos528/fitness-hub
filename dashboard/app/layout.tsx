@@ -1,8 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import AuthGate from "@/components/AuthGate";
 import Nav from "@/components/Nav";
-import "@fontsource/barlow-condensed/600.css";
-import "@fontsource/barlow-condensed/700.css";
+import { MotionProvider } from "@/components/motion";
+// DM Sans (variable, with optical sizes) for all text; DM Mono for small labels and chart axes.
+// Digits come from Plus Jakarta Sans via a unicode-range face in globals.css, because DM Sans
+// has no tabular figures and every number in the app needs them.
+import "@fontsource-variable/dm-sans/opsz.css";
+import "@fontsource/dm-mono/400.css";
+import "@fontsource/dm-mono/500.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -31,12 +36,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
-        <AuthGate>
-          <div className="app">
-            <Nav />
-            {children}
-          </div>
-        </AuthGate>
+        <MotionProvider>
+          <AuthGate>
+            <div className="app">
+              <Nav />
+              {children}
+            </div>
+          </AuthGate>
+        </MotionProvider>
       </body>
     </html>
   );

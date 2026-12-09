@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { EASE_OUT, SPRING } from "@/components/motion";
 import { useAsync } from "@/lib/useAsync";
 import {
   addMeasurement, addWorkout, deleteMeasurement, getGoals, getMeasurements, setGoal,
@@ -10,7 +12,7 @@ import { fmt, fmtDuration, parseDuration } from "@/lib/format";
 import { MANUAL_METRICS, manualMetric } from "@/lib/metrics";
 import { bestMeasurement } from "@/lib/progress";
 import {
-  Badge, Button, EmptyState, ErrorState, PageHead, Segmented, Skeleton,
+  Badge, Button, ConfirmDelete, EmptyState, ErrorState, PageHead, Segmented, Skeleton,
 } from "@/components/ui";
 import type { Goals, Measurement } from "@/lib/types";
 
@@ -46,11 +48,14 @@ function showValue(m: Pick<Measurement, "metric" | "value" | "unit">) {
 
 export default function LogPage() {
   const [tab, setTab] = useState<Tab>("measurement");
+  const [dir, setDir] = useState(1);   // slide direction follows the tab order
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
     if (t === "workout" || t === "goals") setTab(t);
   }, []);
   const choose = (t: Tab) => {
+    const idx = (x: Tab) => TABS.findIndex((o) => o.value === x);
+    setDir(idx(t) >= idx(tab) ? 1 : -1);
     setTab(t);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", t);
@@ -62,9 +67,19 @@ export default function LogPage() {
       <PageHead title="Log" sub="Add by hand" />
       <div className="filters-row"><Segmented label="What to log" value={tab} onChange={choose} options={TABS} /></div>
       <div style={{ height: 12 }} />
-      {tab === "measurement" && <MeasurementTab />}
-      {tab === "workout" && <WorkoutTab />}
-      {tab === "goals" && <GoalsTab />}
+      <AnimatePresence mode="wait" initial={false} custom={dir}>
+        <motion.div key={tab} custom={dir}
+          variants={{
+            enter: (d: number) => ({ opacity: 0, x: 24 * d }),
+            show: { opacity: 1, x: 0 },
+            leave: (d: number) => ({ opacity: 0, x: -24 * d }),
+          }}
+          initial="enter" animate="show" exit="leave" transition={{ duration: 0.2, ease: EASE_OUT }}>
+          {tab === "measurement" && <MeasurementTab />}
+          {tab === "workout" && <WorkoutTab />}
+          {tab === "goals" && <GoalsTab />}
+        </motion.div>
+      </AnimatePresence>
     </main>
   );
 }
@@ -80,7 +95,6 @@ function MeasurementTab() {
   const [when, setWhen] = useState(nowLocal);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; pr?: boolean } | null>(null);
   const [invalid, setInvalid] = useState(false);
   const valueRef = useRef<HTMLInputElement>(null);
@@ -128,16 +142,18 @@ function MeasurementTab() {
   }
 
   async function remove(m: Measurement) {
-    if (!confirm(`Delete ${manualMetric(m.metric).label} ${showValue(m)}?`)) return;
-    setDeleting(m.id);
-    try {
-      await deleteMeasurement(m.id);
-      reload();
-    } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
-    } finally {
-      setDeleting(null);
-    }
+    await deleteMeasurement(m.id);
+    reload();
+  }
+
+  /** Tap a history row to log the same thing again. */
+  function again(m: Measurement) {
+    const known = MANUAL_METRICS.some((x) => x.key === m.metric);
+    setMetric(known ? m.metric : "__custom");
+    if (!known) { setCustom(manualMetric(m.metric).label); setCustomUnit(m.unit ?? ""); }
+    setValue(""); setMsg(null); setInvalid(false);
+    valueRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    setTimeout(() => valueRef.current?.focus({ preventScroll: true }), 250);
   }
 
   return (
@@ -176,11 +192,14 @@ function MeasurementTab() {
           <input type="datetime-local" required value={when} onChange={(e) => setWhen(e.target.value)} /></label>
         <label className="field"><span>Note</span>
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="optional" /></label>
-        {msg && (
-          <p className={`form-msg ${msg.ok ? "good" : "bad"}`} role={msg.ok ? "status" : "alert"}>
-            {msg.pr && <><Badge celebrate>New PR</Badge>{" "}</>}{msg.text}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {msg && (
+            <motion.p key={msg.text} className={`form-msg ${msg.ok ? "good" : "bad"}`} role={msg.ok ? "status" : "alert"}
+              initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease: EASE_OUT }}>
+              {msg.pr && <><Badge celebrate>New PR</Badge>{" "}</>}{msg.text}
+            </motion.p>
+          )}
+        </AnimatePresence>
         <Button type="submit" variant="primary" block loading={saving}>{saving ? "Saving" : "Save"}</Button>
       </form>
 
@@ -195,21 +214,27 @@ function MeasurementTab() {
             </div>
           ) : (
             <ul className="rows" style={{ opacity: loading ? 0.6 : 1 }}>
-              {data.slice(0, 100).map((m) => {
-                const isBest = bestMeasurement(data, m.metric)?.id === m.id;
-                return (
-                  <li key={m.id} className="row-item">
-                    <div>
-                      <span className="num-display history-val">{showValue(m)}</span>{" "}
-                      <span>{manualMetric(m.metric).label}</span>{" "}
-                      {isBest && <Badge>PR</Badge>}
-                      <div className="muted small">{relativeDay(dayOf(m.measured_at))}{m.note ? ` · ${m.note}` : ""}</div>
-                    </div>
-                    <Button variant="danger" size="small" loading={deleting === m.id} onClick={() => remove(m)}
-                      aria-label={`Delete ${manualMetric(m.metric).label} ${showValue(m)}`}>Delete</Button>
-                  </li>
-                );
-              })}
+              <AnimatePresence initial={false}>
+                {data.slice(0, 100).map((m) => {
+                  const isBest = bestMeasurement(data, m.metric)?.id === m.id;
+                  const label = manualMetric(m.metric).label;
+                  return (
+                    <motion.li key={m.id} className="row-item" layout="position" transition={SPRING}
+                      initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0, transition: { duration: 0.2, ease: EASE_OUT } }}
+                      style={{ overflow: "hidden" }}>
+                      <button type="button" className="row-main" onClick={() => again(m)}
+                        aria-label={`${showValue(m)} ${label}, ${relativeDay(dayOf(m.measured_at))}. Log another ${label}`}>
+                        <span className="num-display history-val">{showValue(m)}</span>{" "}
+                        <span>{label}</span>{" "}
+                        {isBest && <Badge>PR</Badge>}
+                        <span className="muted small" style={{ display: "block" }}>{relativeDay(dayOf(m.measured_at))}{m.note ? ` · ${m.note}` : ""}</span>
+                      </button>
+                      <ConfirmDelete size="small" name={`${label} ${showValue(m)}`} onConfirm={() => remove(m)} />
+                    </motion.li>
+                  );
+                })}
+              </AnimatePresence>
             </ul>
           )}
       </section>

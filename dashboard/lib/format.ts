@@ -39,3 +39,19 @@ export function mean(values: (number | null)[]): number | null {
   const v = values.filter((x): x is number => x != null);
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
+
+/**
+ * Trailing rolling mean: each day averages the `window` days ending on it, using the days that
+ * have a value. Needs at least `minCount` of them, so a lone reading after a gap doesn't pose as
+ * an average. Pass `window - 1` days of lead-in before your range so its first days are complete.
+ */
+export function rollingMean(values: (number | null)[], window = 7, minCount = 3): (number | null)[] {
+  return values.map((_, i) => {
+    let sum = 0, n = 0;
+    for (let j = Math.max(0, i - window + 1); j <= i; j++) {
+      const v = values[j];
+      if (v != null) { sum += v; n++; }
+    }
+    return n >= Math.min(minCount, window) ? sum / n : null;
+  });
+}

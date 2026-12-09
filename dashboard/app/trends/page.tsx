@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAsync } from "@/lib/useAsync";
 import { getDailyMetrics, getMeasurements, getSummary } from "@/lib/data";
 import { addDays, dayOf, daysBetween, today } from "@/lib/dates";
-import { fmt, fmtDuration } from "@/lib/format";
+import { fmt, fmtDuration, rollingMean } from "@/lib/format";
 import { MANUAL_METRICS, manualMetric, METRICS } from "@/lib/metrics";
 import ChartCard from "@/components/ChartCard";
+import { Rise, Stagger } from "@/components/motion";
 import { EmptyState, ErrorState, PageHead, Segmented, Skeleton } from "@/components/ui";
 import type { Point, SummaryRow } from "@/lib/types";
 
@@ -17,16 +18,18 @@ const RANGES = [
 ];
 
 const APPLE = ["active_energy", "dietary_energy", "protein", "body_mass", "body_fat_percentage", "lean_body_mass"];
+const WINDOW = 7;   // rolling average length, in days
 
 async function load(days: number) {
   const to = today();
   const from = addDays(to, -(days - 1));
+  const lead = addDays(from, -(WINDOW - 1));   // so the average is complete from the first day shown
   const [summary, metrics, measurements] = await Promise.all([
-    getSummary(from),
-    getDailyMetrics(from, APPLE),
+    getSummary(lead),
+    getDailyMetrics(lead, APPLE),
     getMeasurements(1000),
   ]);
-  return { from, to, summary, metrics, measurements };
+  return { lead, from, to, summary, metrics, measurements };
 }
 
 export default function TrendsPage() {
@@ -38,6 +41,21 @@ export default function TrendsPage() {
   const choose = (d: number) => { setDays(d); localStorage.setItem("trendDays", String(d)); };
 
   const { data, error, loading, reload } = useAsync(() => load(days), [days]);
+
+  // /trends/?focus=hrv_ms (from a tap on Today): bring that chart into view and flash it once.
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!data || focused.current) return;
+    const key = new URLSearchParams(window.location.search).get("focus");
+    const el = key && document.getElementById(`chart-${key}`);
+    if (!el) return;
+    focused.current = true;
+    requestAnimationFrame(() => {
+      el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      el.classList.add("focused");
+      setTimeout(() => el.classList.remove("focused"), 2200);
+    });
+  }, [data]);
 
   return (
     <main className="page">
@@ -66,21 +84,37 @@ function ChartsSkeleton() {
   );
 }
 
-function Charts({ from, to, summary, metrics, measurements, dim }: Awaited<ReturnType<typeof load>> & { dim: boolean }) {
-  const days = daysBetween(from, to);
+type Series = { points: Point[]; avg: Point[] };
+
+function Charts({ lead, from, to, summary, metrics, measurements, dim }: Awaited<ReturnType<typeof load>> & { dim: boolean }) {
+  const all = daysBetween(lead, to);           // lead-in + range
+  const days = all.slice(WINDOW - 1);         // what's on screen
   const byDay = new Map(summary.map((r) => [r.day, r]));
-  const fromSummary = (k: keyof SummaryRow): Point[] =>
-    days.map((day) => ({ day, value: (byDay.get(day)?.[k] as number | null | undefined) ?? null }));
-  const fromApple = (m: string): Point[] => {
+  /** Daily values for the range, plus their 7-day average (computed over the lead-in too). */
+  const series = (get: (day: string) => number | null): Series => {
+    const vals = all.map(get);
+    const avg = rollingMean(vals, WINDOW);
+    const cut = WINDOW - 1;
+    return {
+      points: days.map((day, i) => ({ day, value: vals[i + cut] })),
+      avg: days.map((day, i) => ({ day, value: avg[i + cut] })),
+    };
+  };
+  const fromSummary = (k: keyof SummaryRow) => series((d) => (byDay.get(d)?.[k] as number | null | undefined) ?? null);
+  const fromApple = (m: string) => {
     const map = new Map(metrics.filter((r) => r.metric === m).map((r) => [r.day, r.value]));
-    return days.map((day) => ({ day, value: map.get(day) ?? null }));
+    return series((d) => map.get(d) ?? null);
   };
   const f = (k: string) => {
     const d = METRICS[k];
     return (v: number) => `${fmt(v, d.decimals)}${d.unit ? (d.unit === "%" ? "%" : ` ${d.unit}`) : ""}`;
   };
-  const card = (k: string, points: Point[], extra: Partial<React.ComponentProps<typeof ChartCard>> = {}) => (
-    <ChartCard key={k} title={METRICS[k].label} points={points} format={f(k)} {...extra} />
+  // Daily metrics get the 7-day average line; sparse ones (weigh-ins) just connect their readings.
+  const card = (k: string, s: Series, extra: Partial<React.ComponentProps<typeof ChartCard>> = {}) => (
+    <Rise key={k}>
+      <ChartCard id={`chart-${k}`} title={METRICS[k].label} points={s.points}
+        avg={extra.sparse ? undefined : s.avg} format={f(k)} {...extra} />
+    </Rise>
   );
 
   // Manual measurements in range, last reading per day, only metrics with 2+ readings.
@@ -96,8 +130,8 @@ function Charts({ from, to, summary, metrics, measurements, dim }: Awaited<Retur
     .sort((a, b) => MANUAL_METRICS.findIndex((m) => m.key === a) - MANUAL_METRICS.findIndex((m) => m.key === b));
 
   return (
-    <div className="trends" style={{ opacity: dim ? 0.5 : 1 }}>
-      <h2>Recovery &amp; sleep</h2>
+    <Stagger className="trends" style={{ opacity: dim ? 0.5 : 1 }}>
+      <Rise><h2>Recovery &amp; sleep</h2></Rise>
       <div className="charts">
         {card("recovery_score", fromSummary("recovery_score"), { domain: [0, 100] })}
         {card("hrv_ms", fromSummary("hrv_ms"))}
@@ -106,20 +140,20 @@ function Charts({ from, to, summary, metrics, measurements, dim }: Awaited<Retur
         {card("hours_in_bed", fromSummary("hours_in_bed"), { tone: "sleep" })}
       </div>
 
-      <h2>Activity</h2>
+      <Rise><h2>Activity</h2></Rise>
       <div className="charts">
         {card("strain", fromSummary("strain"), { domain: [0, 21], tone: "strain" })}
         {card("steps", fromSummary("steps"))}
         {card("active_energy", fromApple("active_energy"))}
       </div>
 
-      <h2>Nutrition</h2>
+      <Rise><h2>Nutrition</h2></Rise>
       <div className="charts">
         {card("dietary_energy", fromApple("dietary_energy"))}
         {card("protein", fromApple("protein"))}
       </div>
 
-      <h2>Body</h2>
+      <Rise><h2>Body</h2></Rise>
       <div className="charts">
         {card("body_mass", fromApple("body_mass"), { sparse: true })}
         {card("body_fat_percentage", fromApple("body_fat_percentage"), { sparse: true })}
@@ -128,7 +162,7 @@ function Charts({ from, to, summary, metrics, measurements, dim }: Awaited<Retur
 
       {manualKeys.length > 0 && (
         <>
-          <h2>Your measurements</h2>
+          <Rise><h2>Your measurements</h2></Rise>
           <div className="charts">
             {manualKeys.map((k) => {
               const def = manualMetric(k);
@@ -137,14 +171,16 @@ function Charts({ from, to, summary, metrics, measurements, dim }: Awaited<Retur
                 ? fmtDuration
                 : (v: number) => `${fmt(v, 1)}${def.unit ? ` ${def.unit}` : ""}`;
               return (
-                <ChartCard key={k} title={def.label} sparse format={format}
-                  tickFormat={def.kind === "time" ? fmtDuration : undefined}
-                  points={days.map((day) => ({ day, value: map.get(day) ?? null }))} />
+                <Rise key={k}>
+                  <ChartCard id={`chart-${k}`} title={def.label} sparse format={format}
+                    tickFormat={def.kind === "time" ? fmtDuration : undefined}
+                    points={days.map((day) => ({ day, value: map.get(day) ?? null }))} />
+                </Rise>
               );
             })}
           </div>
         </>
       )}
-    </div>
+    </Stagger>
   );
 }
